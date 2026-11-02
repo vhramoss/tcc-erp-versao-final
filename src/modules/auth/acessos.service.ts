@@ -25,10 +25,23 @@ export class AcessosService {
     await tx.$queryRaw`SELECT "id" FROM "Empresa" WHERE "id" = ${idEmpresa} FOR NO KEY UPDATE`;
   }
   private async permissoes(tx: Prisma.TransactionClient, nomes: string[]) {
-    if (new Set(nomes).size !== nomes.length || nomes.some(n => !PERMISSOES.includes(n))) throw new BadRequestException('Permissão desconhecida ou repetida.');
-    const lista = [];
-    // Ordem estável para não disputar o catálogo global em ordens diferentes.
-    for (const nome of [...nomes].sort()) lista.push(await tx.permissao.upsert({ where: { nome }, update: {}, create: { nome } }));
+    if (new Set(nomes).size !== nomes.length || nomes.some(n => !PERMISSOES.includes(n))) {
+      throw new BadRequestException('Permissão desconhecida ou repetida.');
+    }
+    const nomesOrdenados = [...nomes].sort();
+    
+    // Executa os upserts em paralelo com Promise.all para evitar timeout na transação
+    const lista = await Promise.all(
+      nomesOrdenados.map((nome) =>
+        tx.permissao.upsert({
+          where: { nome },
+          update: {},
+          create: { nome },
+          select: { id: true, nome: true },
+        })
+      )
+    );
+
     return lista as { id: number; nome: string }[];
   }
   private async autorizarConcessao(tx: Prisma.TransactionClient, user: UserContext, nomes: string[]) {
